@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueueSmart - Service Management</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="container">
+    <h2 class="page-title">Service management</h2>
+    <p class="page-sub">Create new services or edit existing ones.</p>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 id="formTitle">Create service</h3>
+
+        <div class="form-group">
+          <label for="svcName">Service name *</label>
+          <input type="text" id="svcName" maxlength="100">
+          <div class="char-hint">Max 100 characters.</div>
+          <div class="error"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="svcDesc">Description *</label>
+          <textarea id="svcDesc" rows="3"></textarea>
+          <div class="error"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="svcDuration">Expected duration (minutes) *</label>
+          <input type="number" id="svcDuration" min="1" max="480">
+          <div class="error"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="svcPriority">Priority level</label>
+          <select id="svcPriority">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+          <div class="error"></div>
+        </div>
+
+        <button class="btn" id="saveBtn" onclick="saveService()">Create service</button>
+        <button class="btn secondary" id="cancelBtn" onclick="resetForm()" style="display:none;">Cancel</button>
+      </div>
+
+      <div class="card">
+        <h3>Existing services</h3>
+        <div id="serviceList"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    requireLogin("admin");
+    renderNavbar("admin-services.html");
+
+    let editingId = null;
+    let services = [];
+
+    // render
+    async function render() {
+      services = (await api("/services")).data.services;
+      document.getElementById("serviceList").innerHTML = services
+        .map(function (s) {
+          return '<div class="service-row"><div class="info">' +
+            "<h4>" + s.name + ' <span class="badge ' + s.priority + '">' + s.priority + "</span></h4>" +
+            "<p>" + s.description + "</p>" +
+            '<p class="muted">~' + s.duration + " min per person</p>" +
+            "</div>" +
+            '<button class="btn small secondary" onclick="startEdit(' + s.id + ')">Edit</button></div>';
+        })
+        .join("");
+    }
+
+    // edit
+    function startEdit(id) {
+      const svc = services.find(function (s) { return s.id === id; });
+      editingId = id;
+      document.getElementById("svcName").value = svc.name;
+      document.getElementById("svcDesc").value = svc.description;
+      document.getElementById("svcDuration").value = svc.duration;
+      document.getElementById("svcPriority").value = svc.priority;
+      document.getElementById("formTitle").textContent = "Edit service";
+      document.getElementById("saveBtn").textContent = "Save changes";
+      document.getElementById("cancelBtn").style.display = "inline-block";
+      window.scrollTo(0, 0);
+    }
+
+    // reset
+    function resetForm() {
+      editingId = null;
+      ["svcName", "svcDesc", "svcDuration"].forEach(function (id) {
+        const el = document.getElementById(id);
+        el.value = "";
+        clearInvalid(el);
+      });
+      document.getElementById("svcPriority").value = "medium";
+      document.getElementById("formTitle").textContent = "Create service";
+      document.getElementById("saveBtn").textContent = "Create service";
+      document.getElementById("cancelBtn").style.display = "none";
+    }
+
+    // save
+    async function saveService() {
+      const name = document.getElementById("svcName");
+      const desc = document.getElementById("svcDesc");
+      const duration = document.getElementById("svcDuration");
+      const priority = document.getElementById("svcPriority");
+
+      [name, desc, duration].forEach(clearInvalid);
+
+      const body = {
+        name: name.value,
+        description: desc.value,
+        duration: parseInt(duration.value, 10),
+        priority: priority.value
+      };
+      if (isNaN(body.duration)) body.duration = null;
+
+      let res;
+      if (editingId !== null) {
+        res = await api("/services/" + editingId, "PUT", body);
+      } else {
+        res = await api("/services", "POST", body);
+      }
+
+      if (!res.ok) {
+        const errors = res.data.errors || {};
+        if (errors.name) setInvalid(name, errors.name);
+        if (errors.description) setInvalid(desc, errors.description);
+        if (errors.duration) setInvalid(duration, errors.duration);
+        if (errors.priority) setInvalid(priority, errors.priority);
+        return;
+      }
+
+      renderNotifs();
+      resetForm();
+      render();
+    }
+
+    render();
+  </script>
+</body>
+</html>

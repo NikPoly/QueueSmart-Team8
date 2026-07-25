@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueueSmart - Queue Management</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="container">
+    <h2 class="page-title">Queue management</h2>
+    <p class="page-sub">Pick a service to view and manage its queue.</p>
+
+    <div class="card">
+      <div class="form-group">
+        <label for="serviceSelect">Service</label>
+        <select id="serviceSelect" onchange="render()"></select>
+        <div class="error"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 id="queueTitle">Queue</h3>
+      <button class="btn small" id="serveBtn" onclick="serveNext()">Serve next user</button>
+      <table class="mt">
+        <thead>
+          <tr><th>#</th><th>Name</th><th>Est. wait</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="queueBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    requireLogin("admin");
+    renderNavbar("admin-queues.html");
+
+    const select = document.getElementById("serviceSelect");
+
+    // dropdown
+    async function loadServices() {
+      const services = (await api("/services")).data.services;
+      services.forEach(function (s) {
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = s.name;
+        select.appendChild(opt);
+      });
+      render();
+    }
+
+    // render
+    async function render() {
+      const res = await api("/queues/" + select.value);
+      const svc = res.data.service;
+      const queue = res.data.queue;
+
+      document.getElementById("queueTitle").textContent =
+        svc.name + " (" + queue.length + " waiting)";
+      document.getElementById("serveBtn").disabled = queue.length === 0;
+
+      const body = document.getElementById("queueBody");
+      if (queue.length === 0) {
+        body.innerHTML = '<tr><td colspan="4" class="muted">Queue is empty.</td></tr>';
+        return;
+      }
+
+      body.innerHTML = queue
+        .map(function (entry, i) {
+          return "<tr><td>" + entry.position + "</td><td>" + entry.name + "</td>" +
+            "<td>~" + entry.estimatedWait + " min</td><td>" +
+            '<button class="btn small secondary" onclick="move(' + i + ',-1)" ' + (i === 0 ? "disabled" : "") + ">&uarr;</button> " +
+            '<button class="btn small secondary" onclick="move(' + i + ',1)" ' + (i === queue.length - 1 ? "disabled" : "") + ">&darr;</button> " +
+            '<button class="btn small danger" onclick="removeUser(' + i + ')">Remove</button>' +
+            "</td></tr>";
+        })
+        .join("");
+    }
+
+    // move
+    async function move(i, dir) {
+      await api("/queues/" + select.value + "/move", "POST", { index: i, dir: dir });
+      render();
+    }
+
+    // remove
+    async function removeUser(i) {
+      await api("/queues/" + select.value + "/remove", "POST", { index: i });
+      renderNotifs();
+      render();
+    }
+
+    // serve
+    async function serveNext() {
+      await api("/queues/" + select.value + "/serve", "POST");
+      renderNotifs();
+      render();
+    }
+
+    loadServices();
+  </script>
+</body>
+</html>

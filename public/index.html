@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueueSmart - Login</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <div class="logo">QueueSmart</div>
+      <p class="tagline">Skip the line, not the service.</p>
+
+      <div class="form-group">
+        <label for="email">Email</label>
+        <input type="email" id="email" placeholder="you@example.com">
+        <div class="error"></div>
+      </div>
+
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input type="password" id="password" placeholder="Your password">
+        <div class="error"></div>
+      </div>
+
+      <button class="btn full" onclick="doLogin()">Log in</button>
+
+      <p class="auth-switch">New here? <a href="register.html">Create an account</a></p>
+
+      <div class="demo-note">
+        <strong>Demo accounts:</strong><br>
+        User: user@demo.com / user1234<br>
+        Admin: admin@demo.com / admin1234
+      </div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    // login
+    async function doLogin() {
+      const email = document.getElementById("email");
+      const password = document.getElementById("password");
+      let ok = true;
+
+      clearInvalid(email);
+      clearInvalid(password);
+
+      if (email.value.trim() === "") {
+        setInvalid(email, "Email is required.");
+        ok = false;
+      } else if (!isValidEmail(email.value.trim())) {
+        setInvalid(email, "Enter a valid email address.");
+        ok = false;
+      }
+
+      if (password.value === "") {
+        setInvalid(password, "Password is required.");
+        ok = false;
+      }
+
+      if (!ok) return;
+
+      const res = await api("/auth/login", "POST", {
+        email: email.value.trim(),
+        password: password.value
+      });
+
+      if (!res.ok) {
+        const errors = res.data.errors || {};
+        if (errors.email) setInvalid(email, errors.email);
+        if (errors.password) setInvalid(password, errors.password);
+        return;
+      }
+
+      setToken(res.data.token);
+      setSession(res.data.user);
+      window.location.href = res.data.user.role === "admin" ? "admin-dashboard.html" : "dashboard.html";
+    }
+  </script>
+</body>
+</html>

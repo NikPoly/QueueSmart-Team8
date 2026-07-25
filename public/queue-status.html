@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueueSmart - Queue Status</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="container">
+    <h2 class="page-title">My queue</h2>
+    <p class="page-sub">Live view of your spot in line.</p>
+
+    <div class="card center" id="statusCard"></div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    requireLogin("user");
+    renderNavbar("queue-status.html");
+
+    // render
+    async function render() {
+      const me = (await api("/queues/me")).data;
+      const card = document.getElementById("statusCard");
+
+      if (!me.inQueue) {
+        card.innerHTML =
+          '<p class="muted">You are not in a queue right now.</p>' +
+          '<a class="btn mt" href="join-queue.html">Join a queue</a>';
+        return;
+      }
+
+      let badge, note;
+      if (me.status === "almost") {
+        badge = '<span class="badge almost">Almost ready</span>';
+        note = "You're next! Head over to " + me.service.name + " now.";
+      } else {
+        badge = '<span class="badge waiting">Waiting</span>';
+        note = "We'll notify you when it's almost your turn.";
+      }
+
+      card.innerHTML =
+        "<h3>" + me.service.name + "</h3><br>" +
+        '<div class="position-circle"><span class="num">#' + me.position + '</span><span class="label">in line</span></div>' +
+        "<p>Estimated wait: <strong>~" + me.estimatedWait + " min</strong></p>" +
+        '<p class="mt">' + badge + "</p>" +
+        '<p class="muted mt">' + note + "</p>" +
+        '<div class="mt">' +
+        '<button class="btn secondary small" onclick="refresh()">Refresh</button> ' +
+        '<button class="btn danger small" onclick="leaveQueue()">Leave queue</button>' +
+        "</div>" +
+        '<p class="char-hint mt">This page also refreshes automatically every 5 seconds. Your position moves up when an admin serves the queue.</p>';
+    }
+
+    // refresh
+    function refresh() {
+      render();
+      renderNotifs();
+    }
+
+    // leave
+    async function leaveQueue() {
+      await api("/queues/leave", "POST");
+      render();
+      renderNotifs();
+    }
+
+    // poll
+    setInterval(refresh, 5000);
+
+    render();
+  </script>
+</body>
+</html>

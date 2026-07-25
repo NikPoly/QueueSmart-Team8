@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueueSmart - Join Queue</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="container">
+    <h2 class="page-title">Join a queue</h2>
+    <p class="page-sub">Pick a service below. Estimated wait is based on how many people are ahead of you.</p>
+
+    <div class="card">
+      <div id="serviceList"></div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    requireLogin("user");
+    renderNavbar("join-queue.html");
+
+    // render
+    async function render() {
+      const services = (await api("/services")).data.services;
+      const me = (await api("/queues/me")).data;
+
+      document.getElementById("serviceList").innerHTML = services
+        .map(function (s) {
+          const inThis = me.inQueue && me.service.id === s.id;
+
+          let action;
+          if (inThis) {
+            action = '<button class="btn small danger" onclick="leaveQueue()">Leave queue</button>';
+          } else if (!s.open) {
+            action = '<span class="badge closed">Closed</span>';
+          } else if (me.inQueue) {
+            action = '<button class="btn small" disabled>Join</button>';
+          } else {
+            action = '<button class="btn small" onclick="joinQueue(' + s.id + ')">Join</button>';
+          }
+
+          return '<div class="service-row"><div class="info">' +
+            "<h4>" + s.name + "</h4>" +
+            "<p>" + s.description + "</p>" +
+            '<p class="muted">' + s.queueLength + " in line &middot; est. wait ~" + s.estimatedWait + " min</p>" +
+            "</div>" + action + "</div>";
+        })
+        .join("");
+    }
+
+    // join
+    async function joinQueue(id) {
+      const res = await api("/queues/" + id + "/join", "POST");
+      if (!res.ok) {
+        alert(res.data.error);
+        render();
+        return;
+      }
+      window.location.href = "queue-status.html";
+    }
+
+    // leave
+    async function leaveQueue() {
+      await api("/queues/leave", "POST");
+      render();
+      renderNotifs();
+    }
+
+    render();
+  </script>
+</body>
+</html>

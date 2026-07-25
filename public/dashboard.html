@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueueSmart - Dashboard</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="container">
+    <h2 class="page-title" id="greeting">Dashboard</h2>
+    <p class="page-sub">Here's what's happening right now.</p>
+
+    <div class="grid-3">
+      <div class="card stat">
+        <div class="num" id="statPosition">-</div>
+        <div class="label">Your queue position</div>
+      </div>
+      <div class="card stat">
+        <div class="num" id="statServices">0</div>
+        <div class="label">Services open now</div>
+      </div>
+      <div class="card stat">
+        <div class="num" id="statUnread">0</div>
+        <div class="label">Unread notifications</div>
+      </div>
+    </div>
+
+    <div class="card" id="currentQueueCard">
+      <h3>Current queue</h3>
+      <div id="currentQueueBody"></div>
+    </div>
+
+    <div class="card">
+      <h3>Active services</h3>
+      <div id="serviceList"></div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    const session = requireLogin("user");
+    renderNavbar("dashboard.html");
+    document.getElementById("greeting").textContent = "Welcome back, " + session.name.split(" ")[0];
+
+    // load
+    async function load() {
+      const services = (await api("/services")).data.services;
+      const me = (await api("/queues/me")).data;
+      const notifs = (await api("/notifications")).data;
+
+      // stats
+      document.getElementById("statServices").textContent =
+        services.filter(function (s) { return s.open; }).length;
+      document.getElementById("statUnread").textContent = notifs.unread;
+      document.getElementById("statPosition").textContent = me.inQueue ? "#" + me.position : "-";
+
+      // current
+      const body = document.getElementById("currentQueueBody");
+      if (me.inQueue) {
+        body.innerHTML =
+          "<p>You are in line for <strong>" + me.service.name + "</strong>.</p>" +
+          '<p class="muted">Position #' + me.position + " &middot; est. wait ~" + me.estimatedWait + " min</p>" +
+          '<a class="btn small mt" href="queue-status.html">View status</a>';
+      } else {
+        body.innerHTML =
+          '<p class="muted">You are not in any queue right now.</p>' +
+          '<a class="btn small mt" href="join-queue.html">Join a queue</a>';
+      }
+
+      // services
+      document.getElementById("serviceList").innerHTML = services
+        .filter(function (s) { return s.open; })
+        .map(function (s) {
+          return '<div class="service-row"><div class="info">' +
+            "<h4>" + s.name + "</h4>" +
+            "<p>" + s.queueLength + " in line &middot; ~" + s.estimatedWait + " min wait</p>" +
+            '</div><span class="badge ' + s.priority + '">' + s.priority + "</span></div>";
+        })
+        .join("");
+    }
+
+    load();
+  </script>
+</body>
+</html>
