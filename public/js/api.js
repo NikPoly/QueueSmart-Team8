@@ -1,4 +1,3 @@
-// api.js - talks to the backend (replaces the old data.js from A2)
 
 // token
 function getToken() {

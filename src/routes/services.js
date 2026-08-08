@@ -9,7 +9,8 @@ const router = express.Router();
 
 // shape
 function toPublic(s, email) {
-  const idx = s.queue.findIndex(function (e) { return e.email === email; });
+  const summary = data.getQueueSummary(s.id);
+  const myPosition = email ? data.getPositionInService(s.id, email) : null;
   return {
     id: s.id,
     name: s.name,
@@ -17,17 +18,17 @@ function toPublic(s, email) {
     duration: s.duration,
     priority: s.priority,
     open: s.open,
-    queueLength: s.queue.length,
-    estimatedWait: data.estimateWait(s.queue.length, s.duration),
-    queue: s.queue.map(function (e) { return e.name; }),
-    myPosition: idx === -1 ? null : idx + 1
+    queueLength: summary.count,
+    estimatedWait: data.estimateWait(summary.count, s.duration),
+    queue: summary.names,
+    myPosition: myPosition
   };
 }
 
 // list
 router.get("/", requireLogin(), function (req, res) {
   res.json({
-    services: data.services.map(function (s) { return toPublic(s, req.user.email); })
+    services: data.listServices().map(function (s) { return toPublic(s, req.user.email); })
   });
 });
 
@@ -45,50 +46,45 @@ router.post("/", requireLogin("admin"), function (req, res) {
     return res.status(400).json({ errors: errors });
   }
 
-  let maxId = 0;
-  data.services.forEach(function (s) { if (s.id > maxId) maxId = s.id; });
-
-  const svc = {
-    id: maxId + 1,
+  const svc = data.createService({
     name: req.body.name.trim(),
     description: req.body.description.trim(),
     duration: req.body.duration,
-    priority: req.body.priority || "medium",
-    open: true,
-    queue: []
-  };
-  data.services.push(svc);
+    priority: req.body.priority || "medium"
+  });
   data.addNotification(req.user.email, 'Service "' + svc.name + '" was created.');
-  res.status(201).json({ service: toPublic(svc) });
+  res.status(201).json({ service: toPublic(svc, req.user.email) });
 });
 
 // update
 router.put("/:id", requireLogin("admin"), function (req, res) {
-  const svc = data.getService(req.params.id);
-  if (!svc) return res.status(404).json({ error: "Service not found." });
+  const existing = data.getService(req.params.id);
+  if (!existing) return res.status(404).json({ error: "Service not found." });
 
   const errors = validate.checkService(req.body);
   if (Object.keys(errors).length > 0) {
     return res.status(400).json({ errors: errors });
   }
 
-  svc.name = req.body.name.trim();
-  svc.description = req.body.description.trim();
-  svc.duration = req.body.duration;
-  if (req.body.priority) svc.priority = req.body.priority;
+  const svc = data.updateService(req.params.id, {
+    name: req.body.name.trim(),
+    description: req.body.description.trim(),
+    duration: req.body.duration,
+    priority: req.body.priority
+  });
 
   data.addNotification(req.user.email, 'Service "' + svc.name + '" was updated.');
-  res.json({ service: toPublic(svc) });
+  res.json({ service: toPublic(svc, req.user.email) });
 });
 
 // toggle
 router.patch("/:id/toggle", requireLogin("admin"), function (req, res) {
-  const svc = data.getService(req.params.id);
-  if (!svc) return res.status(404).json({ error: "Service not found." });
+  const existing = data.getService(req.params.id);
+  if (!existing) return res.status(404).json({ error: "Service not found." });
 
-  svc.open = !svc.open;
+  const svc = data.toggleService(req.params.id);
   data.addNotification(req.user.email, "Queue for " + svc.name + " is now " + (svc.open ? "open" : "closed") + ".");
-  res.json({ service: toPublic(svc) });
+  res.json({ service: toPublic(svc, req.user.email) });
 });
 
 module.exports = router;

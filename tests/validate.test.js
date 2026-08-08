@@ -46,6 +46,31 @@ describe("checkLogin", function () {
   });
 });
 
+// profile
+describe("checkProfileUpdate", function () {
+  test("empty body is valid (nothing to update)", function () {
+    expect(validate.checkProfileUpdate({})).toEqual({});
+    expect(validate.checkProfileUpdate(undefined)).toEqual({});
+  });
+
+  test("name, when present, is required and max 60", function () {
+    expect(validate.checkProfileUpdate({ name: "" })).toHaveProperty("name");
+    expect(validate.checkProfileUpdate({ name: "a".repeat(61) })).toHaveProperty("name");
+    expect(validate.checkProfileUpdate({ name: "Valid Name" })).toEqual({});
+  });
+
+  test("phone, when present, is capped at 20 characters", function () {
+    expect(validate.checkProfileUpdate({ phone: "a".repeat(21) })).toHaveProperty("phone");
+    expect(validate.checkProfileUpdate({ phone: "555-1234" })).toEqual({});
+    expect(validate.checkProfileUpdate({ phone: null })).toEqual({});
+  });
+
+  test("preferences, when present, is capped at 500 characters", function () {
+    expect(validate.checkProfileUpdate({ preferences: "a".repeat(501) })).toHaveProperty("preferences");
+    expect(validate.checkProfileUpdate({ preferences: "email-only" })).toEqual({});
+  });
+});
+
 // service
 describe("checkService", function () {
   const good = { name: "Tutoring", description: "Math help", duration: 30, priority: "high" };

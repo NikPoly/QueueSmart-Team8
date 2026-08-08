@@ -47,6 +47,34 @@ function checkLogin(body) {
   return errors;
 }
 
+// profile
+function checkProfileUpdate(body) {
+  const errors = {};
+  body = body || {};
+
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || body.name.trim() === "") {
+      errors.name = "Name is required.";
+    } else if (body.name.trim().length > 60) {
+      errors.name = "Name must be 60 characters or less.";
+    }
+  }
+
+  if (body.phone !== undefined && body.phone !== null) {
+    if (typeof body.phone !== "string" || body.phone.trim().length > 20) {
+      errors.phone = "Phone must be 20 characters or less.";
+    }
+  }
+
+  if (body.preferences !== undefined && body.preferences !== null) {
+    if (typeof body.preferences !== "string" || body.preferences.length > 500) {
+      errors.preferences = "Preferences must be 500 characters or less.";
+    }
+  }
+
+  return errors;
+}
+
 // service
 function checkService(body) {
   const errors = {};
@@ -79,5 +107,6 @@ module.exports = {
   isValidEmail: isValidEmail,
   checkRegister: checkRegister,
   checkLogin: checkLogin,
+  checkProfileUpdate: checkProfileUpdate,
   checkService: checkService
 };
