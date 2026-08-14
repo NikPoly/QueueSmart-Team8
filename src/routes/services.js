@@ -39,6 +39,13 @@ router.get("/:id", requireLogin(), function (req, res) {
   res.json({ service: toPublic(svc, req.user.email) });
 });
 
+// besttime
+router.get("/:id/best-time", requireLogin(), function (req, res) {
+  const svc = data.getService(req.params.id);
+  if (!svc) return res.status(404).json({ error: "Service not found." });
+  res.json({ service: { id: svc.id, name: svc.name }, bestTime: data.getBestTimeToJoin(svc.id) });
+});
+
 // create
 router.post("/", requireLogin("admin"), function (req, res) {
   const errors = validate.checkService(req.body);

@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
 CREATE TABLE IF NOT EXISTS services (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   name        TEXT NOT NULL CHECK (length(name) > 0 AND length(name) <= 100),
-  description TEXT NOT NULL CHECK (length(description) > 0),
+  description TEXT NOT NULL CHECK (length(description) > 0 AND length(description) <= 500),
   duration    INTEGER NOT NULL CHECK (duration BETWEEN 1 AND 480),
   priority    TEXT NOT NULL CHECK (priority IN ('low','medium','high')) DEFAULT 'medium',
   open        INTEGER NOT NULL DEFAULT 1 CHECK (open IN (0,1)),
@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS queue_entries (
   user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   position  INTEGER NOT NULL CHECK (position > 0),
   join_time TEXT NOT NULL DEFAULT (datetime('now')),
+  served_at TEXT,
   status    TEXT NOT NULL CHECK (status IN ('waiting','served','canceled')) DEFAULT 'waiting'
 );
 CREATE INDEX IF NOT EXISTS idx_queue_entries_queue ON queue_entries (queue_id, status, position);

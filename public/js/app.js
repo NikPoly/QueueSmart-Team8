@@ -14,7 +14,8 @@ function renderNavbar(activePage) {
   const adminLinks = [
     ["admin-dashboard.html", "Dashboard"],
     ["admin-services.html", "Services"],
-    ["admin-queues.html", "Queues"]
+    ["admin-queues.html", "Queues"],
+    ["admin-reports.html", "Reports"]
   ];
 
   const links = (s.role === "admin" ? adminLinks : userLinks)

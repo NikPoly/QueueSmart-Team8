@@ -318,3 +318,45 @@ tr:last-child td { border-bottom: none; }
 .center { text-align: center; }
 .mt { margin-top: 16px; }
 .muted { color: var(--muted); }
+
+/* ---------- QSBot smart tip ---------- */
+.smart-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--primary-light);
+  border: 1px solid #f2d4da;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 10px;
+}
+
+.smart-tip .bot {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.service-row .info .smart-tip p {
+  color: var(--primary-dark);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.service-row .info .smart-tip .who {
+  font-weight: 700;
+  margin-bottom: 1px;
+}
+
+.smart-tip .save { font-weight: 700; }
+.smart-tip.quiet { background: #f4f5f5; border-color: var(--border); }
+.smart-tip.quiet .bot { background: var(--muted); }
+.service-row .info .smart-tip.quiet p { color: var(--muted); }
