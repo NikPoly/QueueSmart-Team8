@@ -42,6 +42,10 @@ const q = {
     "WHERE qe.queue_id = ? AND qe.status = 'waiting' ORDER BY qe.position ASC"
   ),
   insertEntry: db.prepare("INSERT INTO queue_entries (queue_id, user_id, position) VALUES (?, ?, ?)"),
+  insertEntryDated: db.prepare(
+    "INSERT INTO queue_entries (queue_id, user_id, position, join_time, served_at, status) VALUES (?, ?, ?, ?, ?, ?)"
+  ),
+  setEntryServed: db.prepare("UPDATE queue_entries SET status = 'served', served_at = datetime('now') WHERE id = ?"),
   findWaitingEntryForUser: db.prepare(
     "SELECT qe.*, q.service_id FROM queue_entries qe " +
     "JOIN queues q ON q.id = qe.queue_id " +
@@ -277,7 +281,7 @@ function serveNext(serviceId) {
   if (waiting.length === 0) return null;
 
   const served = waiting[0];
-  q.setEntryStatus.run("served", served.id);
+  q.setEntryServed.run(served.id);
   reindexQueue(queue.id);
   return { name: served.name, email: served.email };
 }
@@ -339,6 +343,226 @@ function getHistory(email) {
   return q.listHistory.all(email).map(function (h) {
     return { date: h.timestamp.slice(0, 10), service: h.service_name, outcome: h.outcome };
   });
+}
+
+// ---------------------------------------------------------------------
+// smart feature - best time to join
+// ---------------------------------------------------------------------
+
+// how many past visits we need before a suggestion is worth showing
+const MIN_SAMPLES = 8;
+
+const qSmart = {
+  servedEntries: db.prepare(
+    "SELECT qe.join_time, qe.served_at FROM queue_entries qe " +
+    "JOIN queues q ON q.id = qe.queue_id " +
+    "WHERE q.service_id = ? AND qe.status = 'served' AND qe.served_at IS NOT NULL"
+  )
+};
+
+// parse a stored "YYYY-MM-DD HH:MM:SS" UTC string into a Date
+function parseStored(text) {
+  return new Date(text.replace(" ", "T") + "Z");
+}
+
+// turn a Date into the storage format
+function toStored(date) {
+  return date.toISOString().slice(0, 19).replace("T", " ");
+}
+
+// label
+function hourLabel(hour) {
+  const suffix = hour < 12 ? "AM" : "PM";
+  let h = hour % 12;
+  if (h === 0) h = 12;
+  return h + " " + suffix;
+}
+
+// getBestTimeToJoin: groups every past served visit by the hour the person
+// joined, averages how long each group actually waited, and returns the
+// quietest hour. This is measured from real data, not the fixed duration.
+function getBestTimeToJoin(serviceId) {
+  const rows = qSmart.servedEntries.all(parseInt(serviceId, 10));
+  if (rows.length < MIN_SAMPLES) {
+    return { enoughData: false, samples: rows.length, needed: MIN_SAMPLES };
+  }
+
+  const buckets = {};
+  rows.forEach(function (row) {
+    const joined = parseStored(row.join_time);
+    const waited = (parseStored(row.served_at) - joined) / 60000;
+    const hour = joined.getHours();
+    if (!buckets[hour]) buckets[hour] = { hour: hour, total: 0, samples: 0 };
+    buckets[hour].total += waited;
+    buckets[hour].samples += 1;
+  });
+
+  const hours = Object.keys(buckets)
+    .map(function (key) {
+      const b = buckets[key];
+      return {
+        hour: b.hour,
+        label: hourLabel(b.hour),
+        averageWait: Math.round(b.total / b.samples),
+        samples: b.samples
+      };
+    })
+    .sort(function (a, b) { return a.hour - b.hour; });
+
+  const ranked = hours.slice().sort(function (a, b) { return a.averageWait - b.averageWait; });
+  const best = ranked[0];
+  const busiest = ranked[ranked.length - 1];
+
+  const nowHour = new Date().getHours();
+  const current = hours.find(function (h) { return h.hour === nowHour; }) || null;
+
+  return {
+    enoughData: true,
+    samples: rows.length,
+    hours: hours,
+    best: best,
+    busiest: busiest,
+    current: current,
+    savedMinutes: current ? Math.max(0, current.averageWait - best.averageWait) : null
+  };
+}
+
+// ---------------------------------------------------------------------
+// reports
+// ---------------------------------------------------------------------
+
+const qReport = {
+  users: db.prepare(
+    "SELECT u.email, p.full_name AS name, u.role, " +
+    "COUNT(e.id) AS joined, " +
+    "SUM(CASE WHEN e.status = 'served' THEN 1 ELSE 0 END) AS served, " +
+    "SUM(CASE WHEN e.status = 'canceled' THEN 1 ELSE 0 END) AS canceled, " +
+    "AVG(CASE WHEN e.served_at IS NOT NULL THEN (julianday(e.served_at) - julianday(e.join_time)) * 1440 END) AS avg_wait " +
+    "FROM users u " +
+    "JOIN user_profiles p ON p.user_id = u.id " +
+    "LEFT JOIN (SELECT qe.*, q.service_id FROM queue_entries qe JOIN queues q ON q.id = qe.queue_id) e " +
+    "  ON e.user_id = u.id AND date(e.join_time) BETWEEN ? AND ? AND (? = 0 OR e.service_id = ?) " +
+    "GROUP BY u.id ORDER BY u.id"
+  ),
+  services: db.prepare(
+    "SELECT s.id, s.name, s.priority, s.duration, s.open, " +
+    "COUNT(e.id) AS joined, " +
+    "SUM(CASE WHEN e.status = 'served' THEN 1 ELSE 0 END) AS served, " +
+    "SUM(CASE WHEN e.status = 'canceled' THEN 1 ELSE 0 END) AS canceled, " +
+    "SUM(CASE WHEN e.status = 'waiting' THEN 1 ELSE 0 END) AS waiting, " +
+    "AVG(CASE WHEN e.served_at IS NOT NULL THEN (julianday(e.served_at) - julianday(e.join_time)) * 1440 END) AS avg_wait " +
+    "FROM services s " +
+    "LEFT JOIN queues q ON q.service_id = s.id " +
+    "LEFT JOIN queue_entries e ON e.queue_id = q.id AND date(e.join_time) BETWEEN ? AND ? " +
+    "WHERE (? = 0 OR s.id = ?) " +
+    "GROUP BY s.id ORDER BY s.id"
+  ),
+  activity: db.prepare(
+    "SELECT s.name AS service, p.full_name AS name, u.email, e.position, " +
+    "e.join_time, e.served_at, e.status " +
+    "FROM queue_entries e " +
+    "JOIN queues q ON q.id = e.queue_id " +
+    "JOIN services s ON s.id = q.service_id " +
+    "JOIN users u ON u.id = e.user_id " +
+    "JOIN user_profiles p ON p.user_id = u.id " +
+    "WHERE date(e.join_time) BETWEEN ? AND ? AND (? = 0 OR s.id = ?) " +
+    "ORDER BY e.join_time DESC"
+  )
+};
+
+// range
+function range(filters) {
+  filters = filters || {};
+  const from = filters.from || "0001-01-01";
+  const to = filters.to || "9999-12-31";
+  const serviceId = filters.serviceId ? parseInt(filters.serviceId, 10) : 0;
+  return [from, to, serviceId, serviceId];
+}
+
+function round(value) {
+  return value === null || value === undefined ? null : Math.round(value);
+}
+
+// userReport: every user with how much they used the queues
+function userReport(filters) {
+  const args = range(filters);
+  return qReport.users.all(args[0], args[1], args[2], args[3]).map(function (r) {
+    return {
+      name: r.name,
+      email: r.email,
+      role: r.role,
+      timesJoined: r.joined,
+      timesServed: r.served || 0,
+      timesCanceled: r.canceled || 0,
+      averageWait: round(r.avg_wait)
+    };
+  });
+}
+
+// serviceReport: every service with its queue activity
+function serviceReport(filters) {
+  const args = range(filters);
+  return qReport.services.all(args[0], args[1], args[2], args[3]).map(function (r) {
+    return {
+      service: r.name,
+      priority: r.priority,
+      expectedDuration: r.duration,
+      status: r.open ? "Open" : "Closed",
+      timesJoined: r.joined,
+      timesServed: r.served || 0,
+      timesCanceled: r.canceled || 0,
+      currentlyWaiting: r.waiting || 0,
+      averageWait: round(r.avg_wait)
+    };
+  });
+}
+
+// activityReport: one row per queue entry
+function activityReport(filters) {
+  const args = range(filters);
+  return qReport.activity.all(args[0], args[1], args[2], args[3]).map(function (r) {
+    const waited = r.served_at
+      ? Math.round((parseStored(r.served_at) - parseStored(r.join_time)) / 60000)
+      : null;
+    return {
+      service: r.service,
+      name: r.name,
+      email: r.email,
+      position: r.position,
+      joinTime: r.join_time,
+      servedAt: r.served_at || "",
+      status: r.status,
+      waitMinutes: waited
+    };
+  });
+}
+
+// summary: headline numbers for the top of the report page
+function reportSummary(filters) {
+  const services = serviceReport(filters);
+  let joined = 0;
+  let served = 0;
+  let canceled = 0;
+  let waitTotal = 0;
+  let waitCount = 0;
+
+  services.forEach(function (s) {
+    joined += s.timesJoined;
+    served += s.timesServed;
+    canceled += s.timesCanceled;
+    if (s.averageWait !== null && s.timesServed > 0) {
+      waitTotal += s.averageWait * s.timesServed;
+      waitCount += s.timesServed;
+    }
+  });
+
+  return {
+    totalJoined: joined,
+    totalServed: served,
+    totalCanceled: canceled,
+    averageWait: waitCount > 0 ? Math.round(waitTotal / waitCount) : null,
+    services: services.length
+  };
 }
 
 // ---------------------------------------------------------------------
@@ -414,9 +638,59 @@ function seed() {
   q.insertHistoryDated.run(ids["user@demo.com"], "Financial Aid Office", "Left queue", "2026-06-18 09:00:00");
   q.insertHistoryDated.run(ids["user@demo.com"], "Academic Advising", "Served", "2026-06-24 09:00:00");
   q.insertHistoryDated.run(ids["user@demo.com"], "IT Help Desk", "Served", "2026-07-01 09:00:00");
+
+  seedPastVisits(ids);
 }
 
-seed();
+// how busy each hour typically is - people already in line when you arrive
+const HOUR_LOAD = { 8: 0, 9: 1, 10: 4, 11: 5, 12: 3, 13: 5, 14: 2, 15: 1, 16: 0 };
+
+// seedPastVisits: writes two weeks of completed visits so the reports and the
+// best-time suggestion have real history to work from. Waits are derived from
+// how many people were ahead, so quiet hours really are quicker.
+function seedPastVisits(ids) {
+  const emails = Object.keys(ids);
+  const services = q.listServiceRows.all();
+  const hours = Object.keys(HOUR_LOAD).map(Number);
+  let pick = 0;
+
+  for (let day = 14; day >= 1; day--) {
+    services.forEach(function (svc) {
+      const queue = q.getQueueByService.get(svc.id);
+
+      hours.forEach(function (hour, i) {
+        // shift the busy pattern per service so each has its own quiet hour
+        const ahead = HOUR_LOAD[hours[(i + svc.id) % hours.length]];
+        const joined = new Date();
+        joined.setDate(joined.getDate() - day);
+        joined.setHours(hour, 0, 0, 0);
+
+        const waited = (ahead + 1) * svc.duration;
+        const servedAt = new Date(joined.getTime() + waited * 60000);
+
+        const email = emails[pick % emails.length];
+        pick += 1;
+
+        q.insertEntryDated.run(
+          queue.id,
+          ids[email],
+          ahead + 1,
+          toStored(joined),
+          toStored(servedAt),
+          "served"
+        );
+      });
+    });
+  }
+}
+
+// only seed a brand new database - otherwise a restart would erase real data
+function seedIfEmpty() {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM users").get();
+  if (row.n === 0) seed();
+}
+
+seedIfEmpty();
 
 module.exports = {
   sessions: sessions,
@@ -451,5 +725,13 @@ module.exports = {
   addHistory: addHistory,
   getHistory: getHistory,
 
-  seed: seed
+  getBestTimeToJoin: getBestTimeToJoin,
+
+  userReport: userReport,
+  serviceReport: serviceReport,
+  activityReport: activityReport,
+  reportSummary: reportSummary,
+
+  seed: seed,
+  seedIfEmpty: seedIfEmpty
 };

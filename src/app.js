@@ -13,6 +13,7 @@ app.use(express.json());
 app.use("/api/auth", require("./routes/auth"));
 app.use("/api/services", require("./routes/services"));
 app.use("/api/queues", require("./routes/queues"));
+app.use("/api/reports", require("./routes/reports"));
 app.use("/api", require("./routes/extras"));
 
 // health

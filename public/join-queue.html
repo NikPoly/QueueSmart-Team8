@@ -46,9 +46,58 @@
             "<h4>" + s.name + "</h4>" +
             "<p>" + s.description + "</p>" +
             '<p class="muted">' + s.queueLength + " in line &middot; est. wait ~" + s.estimatedWait + " min</p>" +
+            '<div id="tip' + s.id + '"></div>' +
             "</div>" + action + "</div>";
         })
         .join("");
+
+      services.forEach(function (s) { showBestTime(s.id, s.open); });
+    }
+
+    // smart tip - quietest hour worked out from past visits
+    async function showBestTime(id, open) {
+      const res = await api("/services/" + id + "/best-time");
+      const el = document.getElementById("tip" + id);
+      if (!el || !res.ok) return;
+
+      const info = res.data.bestTime;
+
+      if (!open) {
+        let shut = "This queue is currently closed until further notice.";
+        if (info.enoughData) {
+          shut += " When it reopens, " + info.best.label + " is usually the quietest time (~" +
+            info.best.averageWait + " min wait).";
+        }
+        el.innerHTML =
+          '<div class="smart-tip quiet"><div class="bot">QS</div><div>' +
+          '<p class="who">QSBot</p>' +
+          "<p>" + shut + "</p>" +
+          "</div></div>";
+        return;
+      }
+
+      if (!info.enoughData) {
+        el.innerHTML =
+          '<div class="smart-tip quiet"><div class="bot">QS</div><div>' +
+          '<p class="who">QSBot</p>' +
+          "<p>Still learning this queue - I need a few more visits before I can suggest a best time.</p>" +
+          "</div></div>";
+        return;
+      }
+
+      let tip = "Best time to join is <strong>" + info.best.label + "</strong> (~" +
+        info.best.averageWait + " min wait). Busiest around " + info.busiest.label +
+        " (~" + info.busiest.averageWait + " min).";
+      if (info.savedMinutes > 0) {
+        tip += ' <span class="save">Coming back at ' + info.best.label +
+          " could save you about " + info.savedMinutes + " min.</span>";
+      }
+
+      el.innerHTML =
+        '<div class="smart-tip"><div class="bot">QS</div><div>' +
+        '<p class="who">QSBot says</p>' +
+        "<p>" + tip + "</p>" +
+        "</div></div>";
     }
 
     // join

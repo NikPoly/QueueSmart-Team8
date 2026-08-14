@@ -89,6 +89,11 @@ describe("checkService", function () {
     expect(validate.checkService({ ...good, description: " " })).toHaveProperty("description");
   });
 
+  test("description max 500", function () {
+    expect(validate.checkService({ ...good, description: "d".repeat(500) })).not.toHaveProperty("description");
+    expect(validate.checkService({ ...good, description: "d".repeat(501) })).toHaveProperty("description");
+  });
+
   test("duration must be int 1-480", function () {
     expect(validate.checkService({ ...good, duration: 0 })).toHaveProperty("duration");
     expect(validate.checkService({ ...good, duration: 481 })).toHaveProperty("duration");

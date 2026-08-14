@@ -88,6 +88,8 @@ function checkService(body) {
 
   if (typeof body.description !== "string" || body.description.trim() === "") {
     errors.description = "Description is required.";
+  } else if (body.description.trim().length > 500) {
+    errors.description = "Description must be 500 characters or less.";
   }
 
   if (typeof body.duration !== "number" || !Number.isInteger(body.duration)) {

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QueueSmart - Reports</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="container">
+    <h2 class="page-title">Reports</h2>
+    <p class="page-sub">Generate queue activity reports and export them as CSV.</p>
+
+    <div class="grid-3">
+      <div class="card stat">
+        <div class="num" id="statServed">0</div>
+        <div class="label">Users served</div>
+      </div>
+      <div class="card stat">
+        <div class="num" id="statWait">-</div>
+        <div class="label">Average wait (min)</div>
+      </div>
+      <div class="card stat">
+        <div class="num" id="statJoined">0</div>
+        <div class="label">Total queue joins</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Filters</h3>
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="reportType">Report</label>
+          <select id="reportType">
+            <option value="services">Service details and queue activity</option>
+            <option value="users">Users and queue participation</option>
+            <option value="activity">Full queue activity log</option>
+          </select>
+          <div class="error"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="serviceFilter">Service</label>
+          <select id="serviceFilter">
+            <option value="">All services</option>
+          </select>
+          <div class="error"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="fromDate">From date</label>
+          <input type="date" id="fromDate">
+          <div class="error"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="toDate">To date</label>
+          <input type="date" id="toDate">
+          <div class="error"></div>
+        </div>
+      </div>
+
+      <button class="btn" onclick="runReport()">Generate report</button>
+      <button class="btn secondary" onclick="downloadCsv()">Download CSV</button>
+      <button class="btn secondary" onclick="resetFilters()">Clear filters</button>
+    </div>
+
+    <div class="card">
+      <h3 id="resultTitle">Report</h3>
+      <p class="muted" id="resultCount">Choose your filters and select Generate report.</p>
+      <table class="mt">
+        <thead><tr id="resultHead"></tr></thead>
+        <tbody id="resultBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    requireLogin("admin");
+    renderNavbar("admin-reports.html");
+
+    // query string from the filter inputs
+    function buildQuery() {
+      const from = document.getElementById("fromDate").value;
+      const to = document.getElementById("toDate").value;
+      const serviceId = document.getElementById("serviceFilter").value;
+
+      const parts = [];
+      if (from !== "") parts.push("from=" + from);
+      if (to !== "") parts.push("to=" + to);
+      if (serviceId !== "") parts.push("serviceId=" + serviceId);
+      return parts.length === 0 ? "" : "?" + parts.join("&");
+    }
+
+    // dates must make sense before we ask the server
+    function checkDates() {
+      const from = document.getElementById("fromDate");
+      const to = document.getElementById("toDate");
+      clearInvalid(from);
+      clearInvalid(to);
+
+      if (from.value !== "" && to.value !== "" && from.value > to.value) {
+        setInvalid(to, "To date must be on or after the from date.");
+        return false;
+      }
+      return true;
+    }
+
+    // fill the service dropdown once
+    async function loadServices() {
+      const services = (await api("/services")).data.services;
+      const select = document.getElementById("serviceFilter");
+      services.forEach(function (s) {
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = s.name;
+        select.appendChild(opt);
+      });
+    }
+
+    // summary
+    async function loadSummary() {
+      const res = await api("/reports/summary" + buildQuery());
+      if (!res.ok) return;
+
+      const s = res.data.summary;
+      document.getElementById("statServed").textContent = s.totalServed;
+      document.getElementById("statJoined").textContent = s.totalJoined;
+      document.getElementById("statWait").textContent = s.averageWait === null ? "-" : s.averageWait;
+    }
+
+    // report
+    async function runReport() {
+      if (!checkDates()) return;
+
+      const type = document.getElementById("reportType").value;
+      const res = await api("/reports/" + type + buildQuery());
+
+      if (!res.ok) {
+        document.getElementById("resultCount").textContent =
+          res.data.errors ? Object.values(res.data.errors).join(" ") : "Could not generate the report.";
+        return;
+      }
+
+      const columns = res.data.columns;
+      const rows = res.data.rows;
+
+      document.getElementById("resultTitle").textContent =
+        document.getElementById("reportType").selectedOptions[0].textContent;
+      document.getElementById("resultCount").textContent = rows.length + " row(s).";
+
+      document.getElementById("resultHead").innerHTML = columns
+        .map(function (c) { return "<th>" + c[1] + "</th>"; })
+        .join("");
+
+      if (rows.length === 0) {
+        document.getElementById("resultBody").innerHTML =
+          '<tr><td colspan="' + columns.length + '" class="muted">No data for these filters.</td></tr>';
+      } else {
+        document.getElementById("resultBody").innerHTML = rows
+          .map(function (row) {
+            return "<tr>" + columns
+              .map(function (c) {
+                const value = row[c[0]];
+                return "<td>" + (value === null || value === "" ? "-" : value) + "</td>";
+              })
+              .join("") + "</tr>";
+          })
+          .join("");
+      }
+
+      loadSummary();
+    }
+
+    // csv download - fetch with the token, then save the file
+    async function downloadCsv() {
+      if (!checkDates()) return;
+
+      const type = document.getElementById("reportType").value;
+      const query = buildQuery();
+      const join = query === "" ? "?" : "&";
+
+      const res = await fetch("/api/reports/" + type + query + join + "format=csv", {
+        headers: { Authorization: "Bearer " + getToken() }
+      });
+
+      if (!res.ok) {
+        alert("Could not generate the CSV file.");
+        return;
+      }
+
+      const text = await res.text();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+      link.download = "queuesmart-" + type + ".csv";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    // clear
+    function resetFilters() {
+      document.getElementById("fromDate").value = "";
+      document.getElementById("toDate").value = "";
+      document.getElementById("serviceFilter").value = "";
+      clearInvalid(document.getElementById("fromDate"));
+      clearInvalid(document.getElementById("toDate"));
+      runReport();
+    }
+
+    async function start() {
+      await loadServices();
+      await loadSummary();
+      runReport();
+    }
+
+    start();
+  </script>
+</body>
+</html>

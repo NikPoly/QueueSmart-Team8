@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node --no-warnings server.js",
     "test": "jest --runInBand",
-    "test:coverage": "node --no-warnings node_modules/.bin/jest --runInBand --coverage"
+    "test:coverage": "jest --runInBand --coverage"
   },
   "jest": {
     "testEnvironment": "node",
