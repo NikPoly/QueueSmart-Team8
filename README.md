@@ -1,8 +1,8 @@
-# QueueSmart – Backend (Assignment 3)
+# QueueSmart – Backend (Assignment 4)
 
 COSC 4353 Group 8
 
-Node.js + Express backend for QueueSmart. All data is stored in memory (no database in A3), so it resets when the server restarts.
+Node.js + Express backend for QueueSmart, now backed by a real SQLite relational database instead of the in-memory arrays used in Assignment 3. 
 
 ## How to run
 
@@ -11,7 +11,7 @@ npm install
 npm start
 ```
 
-Then open http://localhost:3000 and log in with the demo accounts (user@demo.com / user1234, admin@demo.com / admin1234). The front end is served from `public/` on the same port and gets all of its data from the API using fetch (see `public/js/api.js`). The queue status page polls the backend every 5 seconds so positions update live when an admin serves the queue.
+Then open http://localhost:3000 and log in with the demo accounts (user@demo.com / user1234, admin@demo.com / admin1234). On first run the database file is created at `data/queuesmart.db` and seeded automatically (`src/data.js`'s `seed()` runs once at startup). The front end in `public/` is unchanged from A3 and talks to the same API contract.
 
 ## Tests
 
@@ -20,19 +20,24 @@ npm test
 npm run test:coverage
 ```
 
+
 ## Files
 
 ```
 server.js              starts the server
-src/app.js             express setup
-src/data.js            in-memory data + helpers
-src/validate.js        input validation rules
-src/util.js            requireLogin middleware
-src/routes/auth.js     register / login / logout / me
-src/routes/services.js list / create / update / open-close
-src/routes/queues.js   join / leave / status / serve / move / remove
-src/routes/extras.js   notifications + history
-tests/                 jest + supertest tests
+src/app.js              express setup
+src/db.js                opens the SQLite DB and applies schema.sql
+src/schema.sql          table definitions (constraints, foreign keys, indexes)
+src/data.js              data access layer (all SQL lives here)
+src/crypto.js            password hashing (scrypt)
+src/validate.js          input validation rules
+src/util.js              requireLogin middleware
+src/routes/auth.js      register / login / logout / me / profile
+src/routes/services.js  list / create / update / open-close
+src/routes/queues.js    join / leave / status / serve / move / remove
+src/routes/extras.js    notifications + history
+tests/                   jest + supertest tests
+data/                    SQLite database file lives here (git-ignored)
 ```
 
 ## API
@@ -40,10 +45,12 @@ tests/                 jest + supertest tests
 All routes below `/api`. Protected routes need `Authorization: Bearer <token>` (token comes from login/register). Validation errors return `400 { errors: { field: message } }`.
 
 **Auth**
-- `POST /api/auth/register` – name (max 60), valid email, password (min 8)
+- `POST /api/auth/register` – name (max 60), valid email, password (min 8, hashed before storage)
 - `POST /api/auth/login` – returns `{ token, user }`
 - `GET /api/auth/me`
 - `POST /api/auth/logout`
+- `GET /api/auth/profile` – full name, email, phone, preferences
+- `PUT /api/auth/profile` – update name/phone/preferences
 
 **Services**
 - `GET /api/services` – includes queue length + estimated wait
@@ -67,7 +74,8 @@ All routes below `/api`. Protected routes need `Authorization: Bearer <token>` (
 
 ## Notes
 
-- Queue order is the array order (first come first served), same as the A2 front end.
+- Queue order is the `position` column on `queue_entries` (first come first served), same behavior as A2/A3.
 - Wait time = position x expected duration.
 - Notifications are triggered when a user joins, reaches the front of the line, gets served, or is removed.
 - Priority is a property of the service (shown as a badge), not of individual users.
+- Leaving/being removed from a queue doesn't delete the `queue_entries` row, it's marked `canceled` so history is auditable, and the remaining `waiting` rows are re-numbered.

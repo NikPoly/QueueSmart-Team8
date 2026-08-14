@@ -8,7 +8,7 @@ const router = express.Router();
 
 // notifications
 router.get("/notifications", requireLogin(), function (req, res) {
-  const list = data.notifications[req.user.email] || [];
+  const list = data.getNotifications(req.user.email);
   res.json({
     notifications: list,
     unread: list.filter(function (n) { return !n.read; }).length
@@ -17,14 +17,13 @@ router.get("/notifications", requireLogin(), function (req, res) {
 
 // read
 router.post("/notifications/read", requireLogin(), function (req, res) {
-  const list = data.notifications[req.user.email] || [];
-  list.forEach(function (n) { n.read = true; });
+  data.markNotificationsRead(req.user.email);
   res.json({ ok: true });
 });
 
 // history
 router.get("/history", requireLogin(), function (req, res) {
-  res.json({ history: data.history[req.user.email] || [] });
+  res.json({ history: data.getHistory(req.user.email) });
 });
 
 module.exports = router;

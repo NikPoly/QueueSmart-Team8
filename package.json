@@ -1,12 +1,15 @@
 {
   "name": "queuesmart-backend",
   "version": "1.0.0",
-  "description": "QueueSmart backend - COSC 4353 A3",
+  "description": "QueueSmart backend - COSC 4353 A4 (SQLite persistence)",
   "main": "server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
-    "start": "node server.js",
+    "start": "node --no-warnings server.js",
     "test": "jest --runInBand",
-    "test:coverage": "jest --runInBand --coverage"
+    "test:coverage": "node --no-warnings node_modules/.bin/jest --runInBand --coverage"
   },
   "jest": {
     "testEnvironment": "node",
